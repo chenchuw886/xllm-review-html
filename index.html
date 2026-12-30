@@ -20,8 +20,9 @@
         <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">x</span>xLLM / Feature Review</a>
         <nav class="topnav" aria-label="特性导航">
           <a href="./" aria-current="page">首页</a>
+          <a href="./work/">工作全景</a>
           <a href="./arch/">V4.1 架构</a>
-          <a href="./flashcomm/">FlashComm</a>
+          <a href="./flashcomm/">FlashComm1</a>
           <a href="./dspark/">DSpark</a>
           <a href="./dsa-cp/">DSA CP</a>
           <a href="./swa-replay/">SWA 回放</a>
@@ -37,17 +38,18 @@
     <main id="main">
       <section class="hero">
         <div class="shell">
-          <p class="eyebrow">xLLM · Ascend NPU · DeepSeek-V4.1-Flash</p>
-          <h1>把 xLLM 的推理特性，写成能查、能复现的一页</h1>
-          <p class="hero-lede">
-            每个特性一页，固定五段：一句话结论和适用条件、机制（输入 → 处理 → 输出）、代码证据（文件和符号）、启用方式与约束、收益与验证强度。
-            没测过的地方标成未验证，不用推测补齐。
-          </p>
-          <ul class="chips">
-            <li class="chip chip-info">零依赖静态页</li>
-            <li class="chip chip-info">结论先行</li>
-            <li class="chip chip-info">区分已实测与未验证</li>
-          </ul>
+          <p class="eyebrow">Ascend NPU / DeepSeek V4 · V4.1</p>
+          <h1>xLLM 推理优化与模型架构</h1>
+          <p class="hero-lede">按问题查找优化实践，或从下方六篇专题深入了解模型结构、算子和执行路径。</p>
+          <a class="overview" href="./work/">工作全景 · 22 项实践与 14 个公开 PR →</a>
+          <nav class="routes" aria-label="按工作方向阅读">
+            <a href="./work/#prefill"><strong>01　长输入与首字时延</strong><span>FlashComm1 · PCP · DSA CP</span></a>
+            <a href="./work/#cache"><strong>02　调度与显存预算</strong><span>多 DP 配额 · SWA · P/D 配比</span></a>
+            <a href="./work/#draft"><strong>03　投机解码与采样</strong><span>DSpark · 隐藏态 · 拒绝采样</span></a>
+            <a href="./work/#decode"><strong>04　解码与专家并行</strong><span>MC2 · 图复用 · EPLB</span></a>
+            <a href="./work/#engram"><strong>05　Engram 长输入</strong><span>Gate · Hash · Lookback</span></a>
+            <a href="./work/#quality"><strong>06　模型适配与服务验证</strong><span>GLM · 工具调用 · 多模态</span></a>
+          </nav>
         </div>
       </section>
 
@@ -58,20 +60,16 @@
             <h2>DeepSeek-V4.1-Flash 模型结构</h2>
             <p>
               40 层主干为什么被叫作 Causal Encoder-Decoder；CSA2 怎么做到「每层自算 128 位滑窗、全局 KV 只有 4 层生成」；
-              分层稀疏索引、mHC、Engram 和 KV 缓存族各占多少。后面五个特性页都建立在这一页的术语上。
+              分层稀疏索引、mHC、Engram 和 KV 缓存族各占多少。
             </p>
             <div class="card-foot"><span>552B 主干 + 196B 查表 · 1M 上下文</span><b>阅读 →</b></div>
           </a>
 
           <a class="card" href="./flashcomm/">
             <div class="card-top"><span>02 / Prefill 序列并行</span><em>已实现</em></div>
-            <h2>FlashComm1</h2>
-            <p>
-              长 prompt 的 prefill 里，把 row-parallel 线性层后的 <code>AllReduce</code> 换成 <code>ReduceScatter</code>：
-              通信完成的同时序列也切好了，每个 TP rank 只处理约 <code>S/TP</code> 行 token。
-              仓里有两条独立实现线，门禁条件和收益口径都不一样。
-            </p>
-            <div class="card-foot"><span>TTFT −13.4%（V4 C++ 线实测）· V4.1 线未验证</span><b>阅读 →</b></div>
+            <h2>DeepSeek-V4 · FlashComm1</h2>
+            <p>并排看普通 TP 和序列并行。注意力输出从 AllReduce 改为 ReduceScatter，残差混合与归一化只算本地行，进入 MoE 前再 AllGather。</p>
+            <div class="card-foot"><span>V4-Flash · A3 · 六处边界与通信对照</span><b>看图 →</b></div>
           </a>
 
           <a class="card" href="./dspark/">
@@ -104,7 +102,7 @@
             <div class="card-foot"><span><code>--enable_swa_bounded_replay</code></span><b>阅读 →</b></div>
           </a>
 
-          <a class="card" href="./engram-offload/">
+          <a class="card card-wide" href="./engram-offload/">
             <div class="card-top"><span>06 / 显存换带宽</span><em>默认关闭</em></div>
             <h2>Engram 主机侧卸载</h2>
             <p>
@@ -117,7 +115,7 @@
 
         <section class="section" style="padding-top: 48px">
           <h2>这些页面怎么用</h2>
-          <p class="section-note">先说清楚它不是什么，省得读者找错东西。</p>
+          <p class="section-note">查看实测结果时，请同时核对硬件、负载和适用版本。</p>
           <div class="summary">
             <div>
               <dt>适合</dt>

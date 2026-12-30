@@ -20,8 +20,9 @@
         <a class="brand" href="../"><span class="brand-mark" aria-hidden="true">x</span>xLLM / Feature Review</a>
         <nav class="topnav" aria-label="特性导航">
           <a href="../">首页</a>
+          <a href="../work/">工作全景</a>
           <a href="../arch/">V4.1 架构</a>
-          <a href="../flashcomm/">FlashComm</a>
+          <a href="../flashcomm/">FlashComm1</a>
           <a href="../dspark/">DSpark</a>
           <a href="../dsa-cp/">DSA CP</a>
           <a href="../swa-replay/" aria-current="page">SWA 回放</a>
@@ -40,7 +41,7 @@
           <p class="eyebrow">05 / Prefill 省算 · DeepSeek-V4.1</p>
           <h1>SWA Bounded Replay：decoder 层的 prefill，只回放末尾一段</h1>
           <p class="hero-lede">
-            <a href="../arch/#ced">CED 架构</a>说过：第 21–39 层的全局 KV 全部借自第 20 层，它们自己只需要最近 128 个 token 的滑窗。
+            <a href="../arch/#overview">CED 架构</a>说过：第 21–39 层的全局 KV 全部借自第 20 层，它们自己只需要最近 128 个 token 的滑窗。
             既然如此，prefill 时这些层就不必把 prompt 的每一行都算一遍 —— 只回放末尾足够覆盖滑窗的一段就够。
             这就是「prefill 激活 8B、decode 激活 16B」这句话的落地方式。
           </p>
@@ -49,6 +50,7 @@
             <li class="chip chip-warn">实验特性 · 显式 opt-in</li>
             <li class="chip chip-info">只影响 prefill，decode 不变</li>
           </ul>
+          <nav class="related" aria-label="相关实践"><b>相关实践</b><a href="../work/#cache">多 DP 配额 · SWA · P/D 配比 →</a><a href="../work/#prefill">FlashComm1 · PCP · DSA CP →</a></nav>
         </div>
       </section>
 

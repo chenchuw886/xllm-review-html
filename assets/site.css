@@ -683,3 +683,43 @@ details[open] > summary::before { content: "▾ "; }
 details[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 details > summary:hover { color: var(--ink); }
 details > :last-child { margin-bottom: 16px; }
+
+/* Work directory and topic links */
+:target { scroll-margin-top: 86px; }
+.overview { display: inline-block; margin-top: 20px; font-weight: 650; }
+.routes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
+.routes a {
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+}
+.routes a:hover, .routes a:focus-visible { background: var(--accent-soft); border-color: var(--accent-line); }
+.routes span { display: block; color: var(--muted); font-size: .84rem; margin-top: 3px; }
+.related { display: flex; flex-wrap: wrap; gap: 6px 24px; margin-top: 22px; font-size: .88rem; }
+.record, .back { font-size: .86rem; color: var(--muted); margin-top: 18px; }
+.track { overflow-wrap: anywhere; }
+.track article { padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+.track .check { border-left: 3px solid var(--accent-line); padding-left: 14px; color: var(--ink-2); font-size: .94rem; margin-bottom: 0; }
+.pr, .back { display: inline-block; }
+.pr { background: var(--accent-soft); padding: 4px 10px; border-radius: 6px; margin: 14px 6px 0 0; font-size: .82rem; }
+@media (max-width: 1120px) {
+  .topbar-inner { gap: 6px; justify-content: space-between; }
+  .topnav { order: 3; width: 100%; }
+  :target { scroll-margin-top: 118px; }
+  .toc { top: 116px; }
+}
+@media (max-width: 900px) {
+  .routes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .routes { grid-template-columns: 1fr; gap: 6px; }
+  .routes a { padding: 9px 12px; }
+  .related { flex-direction: column; }
+  .hero { padding: 32px 0 26px; }
+  .ghost-link { display: none; }
+  .card { min-width: 0; overflow-wrap: anywhere; }
+  .card code { white-space: normal; }
+}

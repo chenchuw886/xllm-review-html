@@ -8,8 +8,9 @@
 
 | 页面 | 内容 |
 |---|---|
+| [`work/`](./work/) | **推理优化工作全景**。按长输入、调度与缓存、投机、专家并行、Engram、服务验证收录 22 项实践。14 个公开 PR 均按 2026-12-20 的记录标注状态。 |
 | [`arch/`](./arch/) | **DeepSeek-V4.1-Flash 模型结构**。40 层 CED、CSA2 跨层共享 KV、分层稀疏索引、Single-Pass mHC、Engram、多模态、KV 缓存归属与量化分配、V4→V4.1 结构差异。全文分开写「论文口径」与「实现口径」。其余页面的术语基础。 |
-| [`flashcomm/`](./flashcomm/) | **FlashComm1**。长 prefill 把 row-parallel 层后的 `AllReduce` 换成 `ReduceScatter`，每个 TP rank 只处理约 `S/TP` 行 token。仓里有 C++ 与 Python 两条独立实现线，门禁与收益口径不同。 |
+| [`flashcomm/`](./flashcomm/) | **DeepSeek-V4 FlashComm1**。对照普通 TP 与 V4 C++ 序列并行的层结构，标明本地切片、ReduceScatter 和 AllGather 的六处边界。 |
 | [`dspark/`](./dspark/) | **DSpark**。块并行草稿 + Markov 条件头 + 置信度头；一次 decode step 的完整链路、V4→V4.1 差异，以及昇腾 A3 上按时间顺序的三项优化（draft 成块 → target MoE MC2 → draft 入图）与下一步 prelaunch。 |
 | [`dsa-cp/`](./dsa-cp/) | **DSA CP**。V4.1 稀疏注意力在 TP 组内按 query token 行切分，KV 整份复制，出口一次 all-to-all 换轴。 |
 | [`swa-replay/`](./swa-replay/) | **SWA Bounded Replay**。CED 下 decoder 层 prefill 只回放末尾 140 行；对照 DeepInfer 的无损实现说明当前这版为什么有损。 |

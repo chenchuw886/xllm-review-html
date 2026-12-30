@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>xLLM 工作全景｜推理优化与验证</title>
+    <meta name="description" content="从长输入到解码，按六个方向查阅 xLLM 推理优化、验证边界与公开贡献。" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <script defer src="../assets/site.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到正文</a>
+
+    <header class="topbar">
+      <div class="shell topbar-inner">
+        <a class="brand" href="../"><span class="brand-mark" aria-hidden="true">x</span>xLLM / Feature Review</a>
+        <nav class="topnav" aria-label="特性导航">
+          <a href="../">首页</a>
+          <a href="../work/" aria-current="page">工作全景</a>
+          <a href="../arch/">V4.1 架构</a>
+          <a href="../flashcomm/">FlashComm1</a>
+          <a href="../dspark/">DSpark</a>
+          <a href="../dsa-cp/">DSA CP</a>
+          <a href="../swa-replay/">SWA 回放</a>
+          <a href="../engram-offload/">Engram 卸载</a>
+        </nav>
+        <div class="topbar-tools">
+          <button class="icon-button" type="button" data-theme-toggle aria-label="切换配色">☾</button>
+          <a class="ghost-link" href="https://github.com/xLLM-AI/xllm" target="_blank" rel="noreferrer">xllm ↗</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="shell">
+          <p class="eyebrow">xLLM / Engineering notes</p>
+          <h1>推理优化工作全景</h1>
+          <p class="hero-lede">从首字等待、显存峰值或解码时延出发，查找对应的改动与验证方法。每组都可以回到相关专题查看模型结构或数据流。</p>
+          <nav class="routes" aria-label="按工作方向阅读">
+            <a href="#prefill"><strong>01　长输入与首字时延</strong><span>FlashComm1 · PCP · DSA CP</span></a>
+            <a href="#cache"><strong>02　调度与显存预算</strong><span>多 DP 配额 · SWA · P/D 配比</span></a>
+            <a href="#draft"><strong>03　投机解码与采样</strong><span>DSpark · 隐藏态 · 拒绝采样</span></a>
+            <a href="#decode"><strong>04　解码与专家并行</strong><span>MC2 · 图复用 · EPLB</span></a>
+            <a href="#engram"><strong>05　Engram 长输入</strong><span>Gate · Hash · Lookback</span></a>
+            <a href="#quality"><strong>06　模型适配与服务验证</strong><span>GLM · 工具调用 · 多模态</span></a>
+          </nav>
+          <p class="record">22 项工作 · 14 个上游 PR 的状态记录于 2026-12-20。链接指向对应提案，项目分支的实践与上游合入状态分开看。</p>
+        </div>
+      </section>
+      <div class="shell doc">
+        <div class="doc-main">
+          <section class="section track" id="prefill">
+            <span class="section-number">01</span>
+            <h2>长输入与首字时延</h2>
+            <a href="../flashcomm/">专题 · FlashComm1 →</a>
+            <article>
+              <h3>V4 · FlashComm1 让各卡分担逐行计算</h3>
+              <p>张量并行（TP）下，行并行层用 ReduceScatter 归约并切分序列。归一化等操作只处理本地行，到注意力或专家层需要完整输入时再聚合。量化路径还可将矩阵乘与归约分片融合（MMRS）。</p>
+              <p class="check">按实际执行路径检查通信次数，V4 的实测结果不能直接套到 V4.1。</p>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/2022">PR #2022 · 已合入 ↗</a>
+            </article>
+            <article>
+              <h3>V4 · 把预填充分片保留到专家路由</h3>
+              <p>预填充上下文并行（PCP）已经拆开 token。让每张卡直接为本地行选专家并分发，省去拼回全序列、重复选专家和输出重切。</p>
+              <p class="check">沿 DeepseekV4DecoderLayerImpl::forward 检查 shard_rows 和恢复顺序。并行度与缓存同时调整过，整套部署的收益无法单独归给路由。</p>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/3131">PR #3131 · 关闭未合入 ↗</a>
+            </article>
+            <article>
+              <h3>V4.1 · DSA CP 切查询，保留完整 KV</h3>
+              <p>每张卡计算部分查询行的全部注意力头，出口通过 AllToAll 换回全部行的本地头。<a href="../dsa-cp/">查看 DSA CP 数据布局</a>。</p>
+              <p class="check">当前专题所述实现与 FlashComm1 互斥。检查候选索引器版本，滑窗回放时按有效候选长度截断。</p>
+            </article>
+            <a class="back" href="#main">返回工作全景 ↑</a>
+          </section>
+          <section class="section track" id="cache">
+            <span class="section-number">02</span>
+            <h2>调度与显存预算</h2>
+            <a href="../swa-replay/">专题 · SWA 回放 →</a>
+            <article>
+              <h3>多 DP 调度 · 本轮写入和跨轮保留分开算</h3>
+              <p>滑窗注意力（SWA）只看最近 128 个位置，但一轮写入的每个 token 都有自己的窗口。以全局 32,768 token、4 个数据并行组（DP）、每块 128 个位置为例，均分后单组最多新写 8,192 个位置。</p>
+              <p class="check">算例中另留 130 块跨轮空间。按全局上限预留为 256 + 130 = 386 块，按组预留为 64 + 130 = 194 块。可沿 kv_cache_estimation.cpp 和 block_utils.cpp 核算。</p>
+            </article>
+            <article>
+              <h3>配额耗尽 · 请求保留在队列中</h3>
+              <p>当一个组用完当轮配额时，保留待处理请求的排队位置。若首 token 交接失败，释放已预留的资源，避免后续请求一直等不到空位。</p>
+              <p class="check">分别构造单组耗尽和交接失败，检查下一轮顺序、请求总数和可用块数。</p>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/3128">PR #3128 · 关闭未合入 ↗</a>
+            </article>
+            <article>
+              <h3>P/D 分离 · 用请求速率估算配比</h3>
+              <p>用同一组输入输出长度分别测预填充（P）和解码（D）。将两侧吞吐换成每秒完成的请求数，取两侧容量中较小的值作为系统上限估算。</p>
+              <p class="check">联测时再计入排队和 KV 传输。首字时延（TTFT）与后续每 token 时延（TPOT）都达标后，再判断能否增加并发。</p>
+            </article>
+            <article>
+              <h3>有损实验 · 只回放末尾的滑窗</h3>
+              <p>V4.1 后段层共享全局 KV。截取末尾 140 行可以减少预填充计算，但较早位置的依赖会跨层传播，截断可能改变输出。</p>
+              <p class="check">环形缓存控制存储空间，回放控制参与计算的行数。两者应分别做边界和精度验证。</p>
+            </article>
+            <a class="back" href="#main">返回工作全景 ↑</a>
+          </section>
+          <section class="section track" id="draft">
+            <span class="section-number">03</span>
+            <h2>投机解码与采样</h2>
+            <a href="../dspark/">专题 · DSpark →</a>
+            <article>
+              <h3>从串行 MTP 到块并行 DSpark</h3>
+              <p>复用 DFlash 执行流程，三层滑窗草稿模型一次生成一块候选，再由 Markov 头补充位置间的依赖。目标和草稿共同预留缓存，按草稿展开倍数同步各组的 token 计数。</p>
+              <p class="check">核对目标与草稿的槽位映射、稀疏算子兼容路径，以及主线和发布分支的差异。</p>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/2172">PR #2172 · 已合入 ↗</a>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/2194">PR #2194 · 已合入 ↗</a>
+            </article>
+            <article>
+              <h3>草稿入图与 V4.1 接受率修复</h3>
+              <p>将贪心草稿块和 Markov 候选生成一起捕获到 ACL 图。遇到接受率异常，先核对送给草稿模型的辅助隐藏态采集位置，再逐位置比较候选。</p>
+              <p class="check">分别检查图回放和普通执行的候选序列。上下文并行的投机预填充还需覆盖 logits 接口。</p>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/3132">PR #3132 · 关闭未合入 ↗</a>
+            </article>
+            <article>
+              <h3>实验工具 · 控制每轮提交长度</h3>
+              <p>固定模型、请求和草稿数，用逐位置接受概率或平均提交长度生成实验负载。屏蔽无效草稿，在首次拒绝处截断，再补入纠正 token。</p>
+              <p class="check">同一平均长度也可能有不同的批内波动。合成模式会改变输出，只用于性能建模。真实接受率与质量需要恢复正常采样后评估。</p>
+            </article>
+            <a class="back" href="#main">返回工作全景 ↑</a>
+          </section>
+          <section class="section track" id="decode">
+            <span class="section-number">04</span>
+            <h2>解码与专家并行</h2>
+            <a href="../dspark/">专题 · 解码链路 →</a>
+            <article>
+              <h3>大 EP · 先让分发与回收的容量一致</h3>
+              <p>专家并行（EP）扩大后，检查 MoeDistributeDispatchV2 与 MoeDistributeCombineV2 的缓冲区约定。固定 MC2 通信容量，在分发时动态量化为 INT8，避免对整块预留空间重复量化。</p>
+              <p class="check">用偏斜路由和不同有效行数检查回收形状、量化尺度及输出顺序。</p>
+            </article>
+            <article>
+              <h3>共享专家多流与权重预排布</h3>
+              <p>用独立 NPU 流执行共享专家，让计算与路由专家的分发重叠。加载时预排布输出投影权重，减少运行时格式转换。</p>
+              <p class="check">检查流同步与张量生命周期，结合时间线确认实际重叠。两个输出投影提案按同一主题列出。</p>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/3130">PR #3130 · 关闭未合入 ↗</a>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/3129">PR #3129 · 关闭未合入 ↗</a>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/3133">PR #3133 · 关闭未合入 ↗</a>
+            </article>
+            <article>
+              <h3>图复用 · 让真实批次命中预热桶</h3>
+              <p>清理多余的 DP 填充，按各组上限预热，补齐多 token 预测（MTP）的解码批次。对归一化与类型转换等连用算子检查融合机会。</p>
+              <p class="check">预热后再扫并发，逐卡核对计量窗口内是否仍触发图捕获。</p>
+            </article>
+            <article>
+              <h3>静态原型 · 专家负载均衡（EPLB）</h3>
+              <p>先重排专家，分散热点。若显存允许，再为高频专家增加副本。原型按来源卡、专家和层选择副本，同一来源的热点仍可能集中。</p>
+              <p class="check">比较最忙卡和平均卡的接收量，再看最慢卡到达同步点的时间。逐 token 轮询是后续候选策略。</p>
+            </article>
+            <article>
+              <h3>大 EP Profiling · 从最慢的一张卡回查</h3>
+              <p>扫并发找到吞吐拐点，对齐各卡时间线。先扣除通信与计算重叠的部分，再追踪最晚进入集合通信的卡，检查前序计算、显存带宽和主机下发空隙。</p>
+              <p class="check">通信耗时包含等待。用硬件计数器验证猜测，每次只改一个变量，关闭采集后复测。</p>
+            </article>
+            <a class="back" href="#main">返回工作全景 ↑</a>
+          </section>
+          <section class="section track" id="engram">
+            <span class="section-number">05</span>
+            <h2>Engram 长输入</h2>
+            <a href="../engram-offload/">专题 · 主机卸载 →</a>
+            <article>
+              <h3>Gate 融合 · 降低临时显存峰值</h3>
+              <p>查表与投影完成后，将 5,120 列拆成 5 个块，在片上累积平方和与点积。打分使用反旋转后的残差，更新写回原旋转空间，保留图片位置掩码。</p>
+              <p class="check">A3 单卡 BF16 微测，形状 4096 × 4 × 5120，均含 FP32 反旋转。扣除常驻输入后，Torch 与融合路径的额外峰值分别为 1,680.32 和 640.00 MiB。</p>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/3138">PR #3138 · 开放 ↗</a>
+            </article>
+            <article>
+              <h3>跨块历史 · 先读旧值再写环形缓存</h3>
+              <p>Lookback 按请求边界查当前块、显式历史和 SWA 缓存。Hash 按层、阶数与头计算桶号，多层复用历史读取结果。</p>
+              <p class="check">保持图输入地址不变，切换历史来源并检查桶号和缓存内容。主机卸载改变表的存放位置，需单独测量。</p>
+            </article>
+            <article>
+              <h3>A3 文本服务 · Gate 开关对照</h3>
+              <p>V4.1-Flash，1P1D，P 侧 DP4 × TP4，D 侧 DP8 × TP2。约 16K 输入、1,024 输出，并发 64。同一构建预热后每组两轮，各 768/768 成功。</p>
+              <p class="check">关闭 → 开启 Gate，平均 TTFT 由 8.624 降至 7.931 秒，平均 TPOT 由 10.6 升至 10.8 毫秒。仅覆盖文本性能，未评估任务准确率或 A5 收益。</p>
+            </article>
+            <a class="back" href="#main">返回工作全景 ↑</a>
+          </section>
+          <section class="section track" id="quality">
+            <span class="section-number">06</span>
+            <h2>模型适配与服务验证</h2>
+            <a href="../arch/">专题 · 模型结构 →</a>
+            <article>
+              <h3>GLM-5 / 5.2 · 长上下文与模型注册</h3>
+              <p>长输入精度异常时，检查索引器旋转位置编码（RoPE）的布局预处理。模型参数注册另有宏保护修复。</p>
+              <p class="check">按上下文长度检查首个分歧位置，并单独覆盖不同编译配置的模型注册。</p>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/1810">PR #1810 · 已合入 ↗</a>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/1820">PR #1820 · 已合入 ↗</a>
+            </article>
+            <article>
+              <h3>DeepSeek · 推理强度与工具流式输出</h3>
+              <p>将 reasoning effort 传入模板。流式工具解析保留 Markdown，多模态对话保留工具调用特殊 token 和 reasoning_content。</p>
+              <p class="check">让分片边界穿过代码围栏和工具标签，对比拼接结果与非流式输出，检查下一轮能否还原历史。</p>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/2126">PR #2126 · 已合入 ↗</a>
+              <a class="pr" href="https://github.com/xLLM-AI/xllm/pull/3127">PR #3127 · 关闭未合入 ↗</a>
+            </article>
+            <article>
+              <h3>从首次适配到日常回归</h3>
+              <p>新模型先核对配置、权重和算子，再分别检查加载、生成、任务精度与性能。把分离部署用例和调优配置纳入日常冒烟，慢速精度任务单独设置超时。</p>
+              <p class="check">一次探活只能说明请求链路可用。记录有效样本和失败原因，区分超时与答案错误。</p>
+            </article>
+            <article>
+              <h3>其他框架经验 · 图像编码与 CPU 绑核</h3>
+              <p>InternVL 将原始 UINT8 图像送到设备，批量执行 1×1 卷积归一化，再按图像块分配视觉编码任务并按原序汇聚。图文并行还可按两侧工作量分配算力。</p>
+              <p class="check">vLLM-Ascend 的绑核实践按 NUMA 拓扑隔离工作线程。迁移到 xLLM 前需重新验证拓扑、图像顺序与端到端收益。</p>
+            </article>
+            <a class="back" href="#main">返回工作全景 ↑</a>
+          </section>
+        </div>
+        <aside class="toc" aria-label="本页目录">
+          <p>工作方向</p>
+          <ol>
+            <li><a href="#prefill">长输入与首字时延</a></li>
+            <li><a href="#cache">调度与显存预算</a></li>
+            <li><a href="#draft">投机解码与采样</a></li>
+            <li><a href="#decode">解码与专家并行</a></li>
+            <li><a href="#engram">Engram 长输入</a></li>
+            <li><a href="#quality">模型适配与服务验证</a></li>
+          </ol>
+        </aside>
+      </div>
+    </main>
+    <footer class="site-footer"><div class="shell"><a href="../">← 全部专题</a> · 个人技术整理，非官方文档。</div></footer>
+  </body>
+</html>

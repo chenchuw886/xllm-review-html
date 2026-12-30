@@ -20,8 +20,9 @@
         <a class="brand" href="../"><span class="brand-mark" aria-hidden="true">x</span>xLLM / Feature Review</a>
         <nav class="topnav" aria-label="特性导航">
           <a href="../">首页</a>
+          <a href="../work/">工作全景</a>
           <a href="../arch/">V4.1 架构</a>
-          <a href="../flashcomm/">FlashComm</a>
+          <a href="../flashcomm/">FlashComm1</a>
           <a href="../dspark/">DSpark</a>
           <a href="../dsa-cp/" aria-current="page">DSA CP</a>
           <a href="../swa-replay/">SWA 回放</a>
@@ -49,6 +50,7 @@
             <li class="chip chip-warn">默认关闭</li>
             <li class="chip chip-info">仅 Python V4.1 路径 · 仅 NPU</li>
           </ul>
+          <nav class="related" aria-label="相关实践"><b>相关实践</b><a href="../work/#prefill">FlashComm1 · PCP · DSA CP →</a><a href="../work/#quality">GLM · 工具调用 · 多模态 →</a></nav>
         </div>
       </section>
 
@@ -235,7 +237,7 @@ return received[: num_tokens]</code></pre>
                 原因是两者都在切同一个 token 轴：DSA CP 切 attention 的 query 行，
                 FlashComm1 切 row-parallel 之后的激活行。叠加会把序列切两次。
                 所以它们的收益<strong>不能相加估算</strong>，要在目标配置上各自实测再取其一。
-                见 <a href="../flashcomm/#gate">FlashComm1 的准入门禁</a>。
+                开关约束见<a href="#enable">本页启用条件</a>。
               </p>
             </div>
           </section>
