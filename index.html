@@ -6,7 +6,7 @@
     <title>xLLM 特性解读</title>
     <meta
       name="description"
-      content="xLLM 在昇腾 NPU 上的推理特性解读：DeepSeek-V4.1-Flash 模型架构、FlashComm、DSpark、DSA CP、SWA bounded replay、Engram 主机侧卸载，另附 vLLM-Ascend A5 CPU 绑核图解。每页给机制、代码位置和验证强度。"
+      content="xLLM 在昇腾 NPU 上的推理特性解读：DeepSeek-V4.1-Flash 模型架构、FlashComm、DSpark、DSA CP、SWA bounded replay、Engram 主机侧卸载，另附 vLLM-Ascend A5 与 A3 CPU 绑核图解。每页给机制、代码位置和验证强度。"
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="stylesheet" href="./assets/site.css" />
@@ -115,9 +115,9 @@
 
           <a class="card" href="./cpu-binding/">
             <div class="card-top"><span>07 / 主机调度</span><em>拓扑示例</em></div>
-            <h2>vLLM-Ascend · A5 CPU 绑核</h2>
-            <p>单机 8 卡跑 EP8，为什么 Worker 0 从 CPU 288 开始？点选核簇查看每张卡的 CPU 范围，再用只读命令核对线程亲和性。</p>
-            <div class="card-foot"><span>8 个 Worker · 24 个核簇 · 384 个逻辑 CPU</span><b>看图 →</b></div>
+            <h2>vLLM-Ascend · A5 与 A3 CPU 绑核</h2>
+            <p>A5 的 UVB 为什么跳过 CPU 0？A3 的两个 DP 组如何避免重复选核？点选核簇或逻辑 NPU，查看每组 CPU 的分工。</p>
+            <div class="card-foot"><span>A5 核簇分配 · A3 全局切片</span><b>看图 →</b></div>
           </a>
         </section>
 

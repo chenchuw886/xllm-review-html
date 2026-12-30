@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>vLLM-Ascend · A5 CPU 绑核图解｜xLLM 特性解读</title>
-    <meta name="description" content="用单机 8 卡 EP8 的 24 个核簇，查看 vLLM-Ascend 如何分配 Worker、NUMA 和逻辑 CPU，核对 UVB、线程亲和性与 L3 共享范围。" />
+    <title>vLLM-Ascend · A5 与 A3 CPU 绑核图解｜xLLM 特性解读</title>
+    <meta name="description" content="图解 vLLM-Ascend 在 A5 上按 NUMA 分配核簇、UVB 排除 CPU 0 的规则，以及 A3 按全局逻辑 NPU ID 切片和分配线程的方法。" />
     <meta name="color-scheme" content="light dark" />
     <link rel="stylesheet" href="../assets/site.css" />
-    <link rel="stylesheet" href="./binding.css" />
+    <link rel="stylesheet" href="./binding.css?v=2" />
     <script defer src="../assets/site.js"></script>
-    <script defer src="./binding.js"></script>
+    <script defer src="./binding.js?v=2"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">跳到正文</a>
@@ -38,21 +38,23 @@
     <main id="main">
       <section class="hero">
         <div class="shell">
-          <p class="eyebrow">07 / vLLM-Ascend · Ascend 950 · 单机 8 卡</p>
-          <h1>A5 CPU 绑核图解<span>8 个 Worker 怎么分核？</span></h1>
-          <p class="hero-lede">每张卡对应一个 Worker。先找 NPU 亲和的 NUMA 节点，再按卡号升序给每个 Worker 分一个核簇。<br />
-            本例每簇 8 个物理核。开启双线程后，8 个 Worker 合计绑定 <strong>64 个物理核（128 / 384 个逻辑 CPU）</strong>。</p>
+          <p class="eyebrow">07 / vLLM-Ascend · 主机调度</p>
+          <h1>CPU 绑核图解<span>A5 与 A3 怎么分核？</span></h1>
+          <p class="hero-lede"><strong>A5</strong> 先找 NPU 亲和的 NUMA 节点，再按卡号给每个 Worker 分一个核簇。<br />
+            <strong>A3</strong> 按全局逻辑 NPU 编号划分 CPU，再为中断、主线程、ACL 和 Release 分配不同的核。</p>
           <nav class="shortcuts" aria-label="快速定位">
-            <span>专家并行 EP8　·　TP 8　·　DP 1　·　PP 1</span>
+            <span>跳到示例</span>
+            <a href="#map">A5 核簇</a><a href="#cpu0">为什么跳过 CPU 0？</a><a href="#a3">A3 全局切片</a>
             <a href="#processes">进程分工</a><a href="#threads">线程与缓存</a><a href="#lookup">逐卡查表</a><a href="#check">现场验证 ↓</a>
           </nav>
         </div>
       </section>
       <section class="shell" id="map" aria-labelledby="map-title">
         <div class="map-title">
-          <h2 id="map-title">整机分布 · 24 个核簇</h2>
+          <h2 id="map-title">A5 单机 8 卡 · 24 个核簇</h2>
           <a href="./topology.png" target="_blank" rel="noopener">高清原图 ↗</a>
         </div>
+        <p class="map-intro">专家并行 EP8，TP 8、DP 1、PP 1。每簇 8 个物理核，开启双线程后对应 16 个逻辑 CPU。8 个 Worker 合计绑定 <strong>64 个物理核（128 / 384 个逻辑 CPU）</strong>。</p>
         <figure class="topology">
           <div class="node" data-node="0">
             <header><b>NUMA 0</b><span>0–95</span></header>
@@ -91,7 +93,7 @@
             <button type="button" class="tile" disabled aria-pressed="false">未分配<span>368–383</span></button>
           </div>
           <div class="map-caption">
-            <span>每格代表一个核簇，数字为逻辑 CPU 编号。首格的 UVB 范围排除 CPU 0。</span>
+            <span>每格代表一个核簇，数字为逻辑 CPU 编号。<a href="#cpu0">首格的 UVB 为什么从 CPU 1 开始？</a></span>
             <span class="hint" hidden>点选任一核簇查看分配依据 ↓</span>
           </div>
           <output class="readout" aria-live="polite" aria-atomic="true">
@@ -103,13 +105,32 @@
       </section>
       <div class="shell doc">
         <div class="doc-main">
+          <section class="section wide" id="cpu0">
+            <span class="section-number">A5 / UVB 轮询线程</span>
+            <h2>为什么 CPU 0 被留下了？</h2>
+            <p>本例中，UVB 的允许列表从 CPU 1 开始，8 个 Worker 又都在 NUMA 1 和 NUMA 3，所以两边都没有分到 CPU 0。<strong>框架没有把 CPU 0 划给系统独占。</strong></p>
+            <div class="callout callout-info">
+              <strong class="callout-label">源码事实</strong>
+              <p><a href="https://github.com/vllm-project/vllm-ascend/blob/ae81221391bf0fb24eba891c06b62ef672dc8087/vllm_ascend/cpu_binding.py#L358-L392">bind_uvb_poll_window_threads()</a> 取 NUMA 0 与进程允许列表的交集，再用 <code>cpu != 0</code> 排除逻辑 CPU 0。允许范围为 0–383 时，本例的统一虚拟总线（UVB）轮询线程共享 CPU 1–95。</p>
+              <p>这条规则只排除一个逻辑 CPU。若 CPU 0 与 CPU 1 是同一物理核的两个硬件线程，UVB 仍能使用 CPU 1。API Server、EngineCore 等进程也能在各自的允许范围内使用 CPU 0。</p>
+            </div>
+            <div class="callout callout-warn">
+              <strong class="callout-label">设计动机推测 · 未获上游确认</strong>
+              <p>如果 CPU 0 经常处理系统任务或中断，让轮询线程避开它，可能减少等待调度的时间和抖动。<a href="https://github.com/vllm-project/vllm-ascend/blob/ae81221391bf0fb24eba891c06b62ef672dc8087/docs/source/developer_guide/Design_Documents/cpu_binding.md#L112-L123">上游设计文档</a>和<a href="https://github.com/vllm-project/vllm-ascend/pull/11717">引入这条规则的 PR</a> 只说明了排除策略，没有解释为何点名 CPU 0，也没有给出这项改动的性能数据。</p>
+            </div>
+            <details>
+              <summary>怎么确认 CPU 0 和 CPU 1 是否共享一个物理核？</summary>
+              <pre><code>cat /sys/devices/system/cpu/cpu0/topology/thread_siblings_list</code></pre>
+              <p>若结果为 <code>0-1</code>，两个逻辑 CPU 共享同一个物理核。这个结果只能验证硬件配对，无法证明排除 CPU 0 的动机或收益。</p>
+            </details>
+          </section>
           <section class="section wide" id="processes">
             <span class="section-number">01 / 进程分工</span>
             <h2>EngineCore 会和 Worker 抢核吗？</h2>
             <p><strong>有可能。</strong>本例中 API Server 接收请求，EngineCore 组织批次并调度 8 个 Worker。只有 Worker 按卡绑核。假如启动时允许使用 CPU 0–383，外部也没有额外限制，前两个独立进程仍能使用全部 CPU，包括 Worker 2 所在的 CPU 96。</p>
             <figure class="diagram">
               <a href="./processes.png" target="_blank" rel="noopener"><img src="./processes.png" width="3000" height="1930" loading="lazy" alt="API Server 和 EngineCore 可用 CPU 0–383。W2 到 W5 在 NUMA 1，W0、W1、W6、W7 在 NUMA 3。宿主机 UVB 线程共享 CPU 1–95。" /></a>
-              <figcaption>宿主机的统一虚拟总线（UVB）轮询线程共享 NUMA 0 上的 CPU 1–95。<a href="./processes.png" target="_blank" rel="noopener">放大进程图 ↗</a></figcaption>
+              <figcaption>宿主机的 UVB 轮询线程共享 NUMA 0 上的 CPU 1–95。<a href="./processes.png" target="_blank" rel="noopener">放大进程图 ↗</a></figcaption>
             </figure>
           </section>
           <section class="section wide" id="threads">
@@ -155,12 +176,80 @@
                 <tfoot><tr><th>合计</th><td>0–383</td><td class="num">384</td><td class="num">100%</td></tr></tfoot>
               </table>
             </div>
-            <p>CPU 0 单独留下，NUMA 1 和 NUMA 3 各剩 32 个，NUMA 2 剩 96 个。框架没有将这 161 个 CPU 专门划给 API Server 或 EngineCore。</p>
+            <p><a href="#cpu0">CPU 0 未进入 UVB 列表</a>，NUMA 1 和 NUMA 3 各剩 32 个，NUMA 2 剩 96 个。框架没有将这 161 个 CPU 专门划给 API Server 或 EngineCore。</p>
             <p class="callout callout-info">占比按允许调度的范围计算。UVB 可以在 95 个逻辑 CPU 上运行，实际占用要看运行时数据。API Server 和 EngineCore 的允许范围与这三组重叠，不重复计数。</p>
           </section>
+          <section class="section wide" id="a3">
+            <span class="section-number">04 / A3 · GLOBAL_SLICE</span>
+            <h2>A3 如何让两个 DP 组错开用核？</h2>
+            <p><strong>各 Worker 按同一张全局编号表分核。</strong>两个数据并行（DP）组即使各自只看到一部分卡，只要 CPU 允许列表和全局设备映射一致，不同逻辑 NPU 就能拿到互不重叠的 CPU 切片。</p>
+            <p><strong>为什么全局切片？</strong><a href="https://github.com/vllm-project/vllm-ascend/blob/ae81221391bf0fb24eba891c06b62ef672dc8087/docs/source/developer_guide/Design_Documents/cpu_binding.md#L45-L89">上游设计文档</a>认为，在其描述的 A3 卡间互联（HCCS）拓扑上，各 NPU 到各 NUMA 节点的距离接近，按“最近节点”选核的依据较弱。因此 A3 优先解决<a href="https://github.com/vllm-project/vllm-ascend/pull/6945">多进程重复选核</a>的问题。</p>
+            <h3>示例 · 192 个逻辑 CPU，16 个逻辑 NPU</h3>
+            <p>假设两个 DP 组都允许使用 CPU 0–191，全局逻辑 NPU 编号为 0–15。每个 NPU 分到 192 ÷ 16 = 12 个逻辑 CPU。DP 1 的第一个逻辑设备是全局 NPU 8，所以从 8 × 12 = 96 开始。</p>
+            <figure class="slices">
+              <div class="slice-key">每格对应一个逻辑 NPU，下方数字为逻辑 CPU 编号。<span hidden>点选查看分工 ↓</span></div>
+              <div class="dp-group" role="group" aria-label="DP 0">
+                <b>DP 0</b>
+                <button type="button" data-npu="0" disabled aria-pressed="false">NPU 0<span>0–11</span></button>
+                <button type="button" data-npu="1" disabled aria-pressed="false">NPU 1<span>12–23</span></button>
+                <button type="button" data-npu="2" disabled aria-pressed="false">NPU 2<span>24–35</span></button>
+                <button type="button" data-npu="3" disabled aria-pressed="false">NPU 3<span>36–47</span></button>
+                <button type="button" data-npu="4" disabled aria-pressed="false">NPU 4<span>48–59</span></button>
+                <button type="button" data-npu="5" disabled aria-pressed="false">NPU 5<span>60–71</span></button>
+                <button type="button" data-npu="6" disabled aria-pressed="false">NPU 6<span>72–83</span></button>
+                <button type="button" data-npu="7" disabled aria-pressed="false">NPU 7<span>84–95</span></button>
+              </div>
+              <div class="dp-group" role="group" aria-label="DP 1">
+                <b>DP 1</b>
+                <button type="button" data-npu="8" disabled aria-pressed="true">NPU 8<span>96–107</span></button>
+                <button type="button" data-npu="9" disabled aria-pressed="false">NPU 9<span>108–119</span></button>
+                <button type="button" data-npu="10" disabled aria-pressed="false">NPU 10<span>120–131</span></button>
+                <button type="button" data-npu="11" disabled aria-pressed="false">NPU 11<span>132–143</span></button>
+                <button type="button" data-npu="12" disabled aria-pressed="false">NPU 12<span>144–155</span></button>
+                <button type="button" data-npu="13" disabled aria-pressed="false">NPU 13<span>156–167</span></button>
+                <button type="button" data-npu="14" disabled aria-pressed="false">NPU 14<span>168–179</span></button>
+                <button type="button" data-npu="15" disabled aria-pressed="false">NPU 15<span>180–191</span></button>
+              </div>
+              <div class="allocation" aria-live="polite" aria-atomic="true">
+                <strong>DP 1 · NPU 8 → CPU 96–107</strong>
+                <div class="roles">
+                  <div>SQ<span>96</span></div>
+                  <div>CQ<span>97</span></div>
+                  <div>Worker<span>98–105</span></div>
+                  <div>ACL<span>106</span></div>
+                  <div>Release<span>107</span></div>
+                </div>
+              </div>
+              <figcaption>每片的前 2 个 CPU 预留给提交队列（SQ）和完成队列（CQ）的中断。中间 8 个给主线程和普通子线程，末尾 2 个分别给 ACL 下发线程和 Release 释放线程。</figcaption>
+            </figure>
+            <p><strong>A3 的 CPU 0 呢？</strong>点选 NPU 0 可以看到，CPU 0 在这个例子中预留给 SQ 中断。<a href="#cpu0">A5 的 UVB 排除规则</a>不适用于 A3。中断是否实际绑定还取决于设备和权限。</p>
+            <p><strong>如果两个组各自从 0 开始呢？</strong>两个组都会从 CPU 0 开始切片，导致分配范围重叠。全局切片只为正在使用的 NPU 生成结果，同时保留每张卡在全局编号中的位置。</p>
+            <details>
+              <summary>不能整除、核数不足或中断绑定失败时怎么办？</summary>
+              <ul>
+                <li><a href="https://github.com/vllm-project/vllm-ascend/blob/ae81221391bf0fb24eba891c06b62ef672dc8087/vllm_ascend/cpu_binding.py#L464-L537">算切片</a>时，先排序进程允许的 CPU 列表，再按全局逻辑 NPU 数做整数除法。余数按编号从小到大各多分一个。例如 194 ÷ 16 余 2，NPU 0 和 1 各得 13 个，其余各 12 个。列表有缺口时，切片内的 CPU 编号也可能不连续。</li>
+                <li><a href="https://github.com/vllm-project/vllm-ascend/blob/ae81221391bf0fb24eba891c06b62ef672dc8087/vllm_ascend/cpu_binding.py#L625-L642">分配角色</a>至少需要 5 个逻辑 CPU，其中 2 个给中断，Worker、ACL、Release 至少各 1 个。最小切片不足时，本次绑核失败，Worker 记录警告。</li>
+                <li><a href="https://github.com/vllm-project/vllm-ascend/blob/ae81221391bf0fb24eba891c06b62ef672dc8087/vllm_ascend/cpu_binding.py#L706-L730">绑定线程</a>时，先给整个 Worker 设中间那段 CPU，再把识别出的 ACL 和 Release 线程分别绑到末尾两个 CPU。</li>
+                <li><a href="https://github.com/vllm-project/vllm-ascend/blob/ae81221391bf0fb24eba891c06b62ef672dc8087/vllm_ascend/cpu_binding.py#L761-L810">设置中断亲和性</a>还需要能定位设备中断号并写入 <code>/proc/irq</code>。即使中断绑定跳过，前两个 CPU 仍留在预留范围。可分别核对 <code>taskset -acp</code> 的线程列表和对应中断的 <code>effective_affinity_list</code>。</li>
+              </ul>
+            </details>
+            <h3>A3 和 A5 的隔离边界</h3>
+            <div class="table-wrap comparison">
+              <table aria-label="A3 和 A5 绑核策略对照">
+                <thead><tr><th>问题</th><th>A3 · 全局切片</th><th>A5 · 核簇</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">选核依据</th><td>按全局逻辑 NPU ID 取 CPU 列表的一段。</td><td>先选亲和 NUMA，再按逻辑 NPU ID 分簇。</td></tr>
+                  <tr><th scope="row">每卡核数</th><td>随允许的 CPU 数和全局逻辑 NPU 数变化。</td><td>8 × 每核线程数，即 8 或 16 个逻辑 CPU。</td></tr>
+                  <tr><th scope="row">线程分工</th><td>ACL、Release 单独分核，预留 SQ/CQ 中断核。</td><td>Worker 内共享一簇，跳过中断绑核，另设 UVB 范围。</td></tr>
+                  <tr><th scope="row">拓扑限制</th><td>切片边界未与 NUMA 对齐时，同一 Worker 可能跨节点。</td><td>按允许列表切分，仍需核对是否落在同一硬件核簇。</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="record">两组数字来自不同的拓扑示例，只说明分配规则。没有在这两种配置上做性能对照。</p>
+          </section>
           <section class="section wide" id="source">
-            <span class="section-number">04 / 生效条件与源码</span>
-            <h2>哪些配置会影响绑核？</h2>
+            <span class="section-number">05 / A5 生效条件与源码</span>
+            <h2>A5 的绑核配置怎样生效？</h2>
             <p>本文依据 vLLM-Ascend <a href="https://github.com/vllm-project/vllm-ascend/commit/ae81221391bf0fb24eba891c06b62ef672dc8087"><code>ae81221391bf</code></a>。示例假设 ARM 主机默认开启绑核，每核双线程，8 张卡都可见且在运行。这里展示源码推导的分配方案，未在目标机启动服务或测试性能。</p>
             <ol class="steps">
               <li><h4><a href="https://github.com/vllm-project/vllm-ascend/blob/ae81221391bf0fb24eba891c06b62ef672dc8087/vllm_ascend/platform.py#L1316-L1347">platform.py · 解析配置</a></h4><p>Ascend 将 <code>--numa-bind</code> 转为自身配置，忽略 <code>--numa-bind-nodes</code> 和 <code>--numa-bind-cpus</code>。若由外部工具统一管理亲和性，可用 <code>--additional-config '{"enable_cpu_binding": false}'</code> 关闭这套逻辑。</p></li>
@@ -170,8 +259,8 @@
             </ol>
           </section>
           <section class="section wide" id="check">
-            <span class="section-number">05 / 现场验证</span>
-            <h2>怎样确认绑核生效？</h2>
+            <span class="section-number">06 / A5 现场验证</span>
+            <h2>怎样确认 A5 绑核生效？</h2>
             <p>以下命令只读。在服务容器和相同 PID 命名空间内执行。检查初始允许范围时，使用与服务启动条件一致、未经后续绑核的 shell。</p>
             <h3>1. 核对 NPU 亲和关系和 CPU 拓扑</h3>
             <pre><code>LC_ALL=C lscpu | grep -E 'Thread\(s\) per core|NUMA node'
@@ -216,12 +305,14 @@ taskset -acp "$pid"</code></pre>
         <aside class="toc" aria-label="本页目录">
           <p>本页目录</p>
           <ol>
-            <li><a href="#map">整机核簇分布</a></li>
+            <li><a href="#map">A5 整机核簇分布</a></li>
+            <li><a href="#cpu0">为什么跳过 CPU 0？</a></li>
             <li><a href="#processes">进程分工</a></li>
             <li><a href="#threads">线程与缓存</a></li>
             <li><a href="#lookup">逐卡核对与占比</a></li>
-            <li><a href="#source">生效条件与源码</a></li>
-            <li><a href="#check">现场验证</a></li>
+            <li><a href="#a3">A3 全局切片与分工</a></li>
+            <li><a href="#source">A5 生效条件与源码</a></li>
+            <li><a href="#check">A5 现场验证</a></li>
           </ol>
         </aside>
       </div>
@@ -229,7 +320,7 @@ taskset -acp "$pid"</code></pre>
     <footer class="site-footer">
       <div class="shell">
         <p><a href="../">← 回到特性列表</a></p>
-        <p>个人整理，非官方文档。本页说明 vLLM-Ascend 的 A5 绑核行为，xLLM 部署请另行核对。</p>
+        <p>个人整理，非官方文档。本页说明 vLLM-Ascend 的 A5 与 A3 绑核行为，xLLM 部署请另行核对。</p>
       </div>
     </footer>
   </body>

@@ -40,3 +40,23 @@ for (const tile of tiles) {
   tile.addEventListener('click', () => selectTile(tile));
 }
 document.querySelector('.hint').hidden = false;
+
+// This example assumes a contiguous cpuset (0–191) and 16 logical NPUs.
+const slices = document.querySelectorAll('.dp-group button');
+const allocation = document.querySelector('.allocation');
+for (const slice of slices) {
+  slice.disabled = false;
+  slice.addEventListener('click', () => {
+    for (const other of slices) other.setAttribute('aria-pressed', String(other === slice));
+    const npu = Number(slice.dataset.npu);
+    const start = npu * 12;
+    allocation.querySelector('strong').textContent =
+      'DP ' + Math.floor(npu / 8) + ' · NPU ' + npu + ' → CPU ' + start + '–' + (start + 11);
+    const roles = [start, start + 1, (start + 2) + '–' + (start + 9), start + 10, start + 11];
+    allocation.querySelectorAll('.roles span').forEach((label, i) => { label.textContent = roles[i]; });
+    if (window.matchMedia('(max-width: 820px)').matches) {
+      allocation.scrollIntoView({ block: 'nearest' });
+    }
+  });
+}
+document.querySelector('.slice-key span').hidden = false;

@@ -15,7 +15,7 @@
 | [`dsa-cp/`](./dsa-cp/) | **DSA CP**。V4.1 稀疏注意力在 TP 组内按 query token 行切分，KV 整份复制，出口一次 all-to-all 换轴。 |
 | [`swa-replay/`](./swa-replay/) | **SWA Bounded Replay**。CED 下 decoder 层 prefill 只回放末尾 140 行；对照 DeepInfer 的无损实现说明当前这版为什么有损。 |
 | [`engram-offload/`](./engram-offload/) | **Engram 主机侧卸载**。int8 n-gram 表搬到 host 内存，融合 CPU 算子查表去量化，换 HBM 预算。 |
-| [`cpu-binding/`](./cpu-binding/) | **vLLM-Ascend A5 CPU 绑核**。单机 8 卡 EP8 的核簇分配、进程与线程亲和性、逐卡映射和只读验证命令。 |
+| [`cpu-binding/`](./cpu-binding/) | **vLLM-Ascend A5 与 A3 CPU 绑核**。A5 单机 8 卡 EP8 的核簇分配、UVB 为什么排除 CPU 0，以及 A3 的全局切片与线程分工。 |
 
 ## 写作口径
 
