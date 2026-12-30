@@ -1,0 +1,89 @@
+.hero { padding: 30px 0 22px; }
+.hero .eyebrow { margin-bottom: 8px; color: var(--accent); }
+.hero h1 { max-width: none; font-size: clamp(1.85rem, 4vw, 2.65rem); }
+.hero h1 span::before { content: " · "; }
+.hero-lede { max-width: none; margin-bottom: 12px; font-size: 1.04rem; }
+.shortcuts, .map-title, .node, .map-caption { display: flex; align-items: center; gap: 8px 18px; flex-wrap: wrap; }
+.shortcuts, .map-title a, .map-caption { font-size: .86rem; }
+.shortcuts span, .map-caption { color: var(--muted); }
+.shortcuts span { margin-right: auto; }
+.map-title, .map-caption { justify-content: space-between; }
+.map-title h2 { font-size: 1.28rem; }
+.map-title { margin: 26px 0 14px; }
+.topology { max-width: none; margin: 0; padding: 20px 24px 16px; }
+.node { display: grid; grid-template-columns: 108px repeat(6, minmax(0, 1fr)); gap: 8px; }
+.node + .node { margin-top: 8px; }
+.node b, .node span { display: block; }
+.node span { font: .82rem/1.65 var(--mono); }
+.node header span { color: var(--muted); }
+.node header b { font-size: .95rem; }
+.tile {
+  font: 600 .95rem/1.5 var(--sans);
+  text-align: center;
+  background: var(--surface-2);
+  border: 1px dashed var(--line-strong);
+  color: var(--muted);
+  border-radius: 7px;
+  padding: 9px 0;
+  min-width: 0;
+}
+.tile:enabled { cursor: pointer; }
+.tile:disabled { opacity: 1; }
+.tile:enabled:hover { border-color: currentColor; }
+.tile[aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }
+.uvb { background: var(--amber-soft); color: var(--amber); border: 1px solid var(--amber-line); }
+.worker { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-line); }
+[data-node="1"] .worker { background: var(--good-soft); color: var(--good); border-color: color-mix(in srgb, var(--good) 30%, transparent); }
+.map-caption { margin-top: 12px; }
+.readout { display: block; margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
+.readout b { font-family: var(--mono); font-size: 1rem; }
+.readout span { display: block; color: var(--ink-2); font-size: .92rem; margin-top: 4px; }
+.doc { padding-top: 36px; }
+.section { padding-bottom: 42px; }
+.section > h2 { margin-bottom: 14px; }
+.diagram { padding: 8px; overflow: hidden; }
+.diagram img { display: block; width: 100%; height: auto; border-radius: 5px; }
+.diagram figcaption { padding: 10px 8px 4px; margin-top: 8px; }
+.diagram a:has(img) { display: block; cursor: zoom-in; }
+code { overflow-wrap: anywhere; }
+pre code { overflow-wrap: normal; word-break: normal; }
+.share { display: flex; gap: 3px; margin-top: 20px; height: 12px; border-radius: 4px; overflow: hidden; }
+.share span:nth-child(1) { flex: 128; background: var(--accent); }
+.share span:nth-child(2) { flex: 95; background: var(--amber); }
+.share span:nth-child(3) { flex: 161; background: var(--line-strong); }
+.counts { margin-top: 10px; }
+.counts td:first-child::before {
+  content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px;
+  margin-right: 8px; background: var(--line-strong);
+}
+.counts tr:first-child td:first-child::before { background: var(--accent); }
+.counts tr:nth-child(2) td:first-child::before { background: var(--amber); }
+.counts td:first-child { white-space: nowrap; }
+@media (max-width: 900px) {
+  .topology { padding: 14px; }
+  .node { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+  .node header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
+  .tile { font-size: .84rem; }
+}
+@media (max-width: 680px) {
+  .shortcuts span { width: 100%; }
+  .hero { padding: 22px 0 16px; }
+  .hero h1 span { display: block; font-size: .85em; }
+  .hero h1 span::before { content: none; }
+  .hero-lede { font-size: .96rem; }
+  .counts td, .counts th { padding-inline: 3px; }
+  .counts td:first-child::before { margin-right: 4px; width: 6px; height: 6px; }
+  .topology { padding: 10px; }
+  .node { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tile { padding: 4px 0; font-size: .77rem; }
+  .tile span { font-size: .73rem; }
+  .diagram { padding: 4px; }
+  .map-title { margin-top: 18px; }
+  .map-title h2 { font-size: 1.1rem; }
+  th, td { padding: 8px 6px; }
+  .counts table, .lookup table { font-size: .79rem; }
+  .lookup th, .lookup td { padding: 7px 3px; text-align: center; }
+  .lookup th { font-size: .73rem; }
+  .lookup td.num { font-size: .72rem; }
+  .readout b { font-size: .9rem; }
+}

@@ -6,7 +6,7 @@
     <title>xLLM 特性解读</title>
     <meta
       name="description"
-      content="xLLM 在昇腾 NPU 上的推理特性解读：DeepSeek-V4.1-Flash 模型架构、FlashComm、DSpark、DSA CP、SWA bounded replay、Engram 主机侧卸载。每页给机制、代码位置和验证强度。"
+      content="xLLM 在昇腾 NPU 上的推理特性解读：DeepSeek-V4.1-Flash 模型架构、FlashComm、DSpark、DSA CP、SWA bounded replay、Engram 主机侧卸载，另附 vLLM-Ascend A5 CPU 绑核图解。每页给机制、代码位置和验证强度。"
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="stylesheet" href="./assets/site.css" />
@@ -27,6 +27,7 @@
           <a href="./dsa-cp/">DSA CP</a>
           <a href="./swa-replay/">SWA 回放</a>
           <a href="./engram-offload/">Engram 卸载</a>
+          <a href="./cpu-binding/">CPU 绑核</a>
         </nav>
         <div class="topbar-tools">
           <button class="icon-button" type="button" data-theme-toggle aria-label="切换配色">☾</button>
@@ -40,7 +41,7 @@
         <div class="shell">
           <p class="eyebrow">Ascend NPU / DeepSeek V4 · V4.1</p>
           <h1>xLLM 推理优化与模型架构</h1>
-          <p class="hero-lede">按问题查找优化实践，或从下方六篇专题深入了解模型结构、算子和执行路径。</p>
+          <p class="hero-lede">按问题查找优化实践，或从下方七篇专题了解模型结构、算子、执行路径和主机调度。</p>
           <a class="overview" href="./work/">工作全景 · 22 项实践与 14 个公开 PR →</a>
           <nav class="routes" aria-label="按工作方向阅读">
             <a href="./work/#prefill"><strong>01　长输入与首字时延</strong><span>FlashComm1 · PCP · DSA CP</span></a>
@@ -102,7 +103,7 @@
             <div class="card-foot"><span><code>--enable_swa_bounded_replay</code></span><b>阅读 →</b></div>
           </a>
 
-          <a class="card card-wide" href="./engram-offload/">
+          <a class="card" href="./engram-offload/">
             <div class="card-top"><span>06 / 显存换带宽</span><em>默认关闭</em></div>
             <h2>Engram 主机侧卸载</h2>
             <p>
@@ -110,6 +111,13 @@
               每步用一个融合 CPU 算子查表去量化，再把命中行回传。换来的是 HBM 预算。
             </p>
             <div class="card-foot"><span><code>--engram-config</code> · 仅 int8 表</span><b>阅读 →</b></div>
+          </a>
+
+          <a class="card" href="./cpu-binding/">
+            <div class="card-top"><span>07 / 主机调度</span><em>拓扑示例</em></div>
+            <h2>vLLM-Ascend · A5 CPU 绑核</h2>
+            <p>单机 8 卡跑 EP8，为什么 Worker 0 从 CPU 288 开始？点选核簇查看每张卡的 CPU 范围，再用只读命令核对线程亲和性。</p>
+            <div class="card-foot"><span>8 个 Worker · 24 个核簇 · 384 个逻辑 CPU</span><b>看图 →</b></div>
           </a>
         </section>
 
@@ -140,7 +148,7 @@
 
     <footer class="site-footer">
       <div class="shell">
-        <p>xLLM 特性解读 · 个人整理，非官方文档。结论以 <a href="https://github.com/xLLM-AI/xllm" target="_blank" rel="noreferrer">xLLM-AI/xllm</a> 仓库代码为准。</p>
+        <p>xLLM 特性解读 · 个人整理，非官方文档。xLLM 专题以 <a href="https://github.com/xLLM-AI/xllm" target="_blank" rel="noreferrer">xLLM-AI/xllm</a> 仓库代码为准。CPU 绑核专题引用 vLLM-Ascend 实现。</p>
         <p>零依赖静态页面，GitHub Pages 直接发布。页面上的分析口径记录在仓库 <code>ANALYSIS/</code> 目录。</p>
       </div>
     </footer>

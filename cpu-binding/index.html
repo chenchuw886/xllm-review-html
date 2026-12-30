@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>vLLM-Ascend · A5 CPU 绑核图解｜xLLM 特性解读</title>
+    <meta name="description" content="用单机 8 卡 EP8 的 24 个核簇，查看 vLLM-Ascend 如何分配 Worker、NUMA 和逻辑 CPU，核对 UVB、线程亲和性与 L3 共享范围。" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <link rel="stylesheet" href="./binding.css" />
+    <script defer src="../assets/site.js"></script>
+    <script defer src="./binding.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到正文</a>
+
+    <header class="topbar">
+      <div class="shell topbar-inner">
+        <a class="brand" href="../"><span class="brand-mark" aria-hidden="true">x</span>xLLM / Feature Review</a>
+        <nav class="topnav" aria-label="特性导航">
+          <a href="../">首页</a>
+          <a href="../work/">工作全景</a>
+          <a href="../arch/">V4.1 架构</a>
+          <a href="../flashcomm/">FlashComm1</a>
+          <a href="../dspark/">DSpark</a>
+          <a href="../dsa-cp/">DSA CP</a>
+          <a href="../swa-replay/">SWA 回放</a>
+          <a href="../engram-offload/">Engram 卸载</a>
+          <a href="../cpu-binding/" aria-current="page">CPU 绑核</a>
+        </nav>
+        <div class="topbar-tools">
+          <button class="icon-button" type="button" data-theme-toggle aria-label="切换配色">☾</button>
+          <a class="ghost-link" href="https://github.com/vllm-project/vllm-ascend" target="_blank" rel="noreferrer">GitHub ↗</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="shell">
+          <p class="eyebrow">07 / vLLM-Ascend · Ascend 950 · 单机 8 卡</p>
+          <h1>A5 CPU 绑核图解<span>8 个 Worker 怎么分核？</span></h1>
+          <p class="hero-lede">每张卡对应一个 Worker。先找 NPU 亲和的 NUMA 节点，再按卡号升序给每个 Worker 分一个核簇。<br />
+            本例每簇 8 个物理核。开启双线程后，8 个 Worker 合计绑定 <strong>64 个物理核（128 / 384 个逻辑 CPU）</strong>。</p>
+          <nav class="shortcuts" aria-label="快速定位">
+            <span>专家并行 EP8　·　TP 8　·　DP 1　·　PP 1</span>
+            <a href="#processes">进程分工</a><a href="#threads">线程与缓存</a><a href="#lookup">逐卡查表</a><a href="#check">现场验证 ↓</a>
+          </nav>
+        </div>
+      </section>
+      <section class="shell" id="map" aria-labelledby="map-title">
+        <div class="map-title">
+          <h2 id="map-title">整机分布 · 24 个核簇</h2>
+          <a href="./topology.png" target="_blank" rel="noopener">高清原图 ↗</a>
+        </div>
+        <figure class="topology">
+          <div class="node" data-node="0">
+            <header><b>NUMA 0</b><span>0–95</span></header>
+            <button type="button" class="tile uvb" disabled aria-pressed="false">UVB<span>1–15</span></button>
+            <button type="button" class="tile uvb" disabled aria-pressed="false">UVB<span>16–31</span></button>
+            <button type="button" class="tile uvb" disabled aria-pressed="false">UVB<span>32–47</span></button>
+            <button type="button" class="tile uvb" disabled aria-pressed="false">UVB<span>48–63</span></button>
+            <button type="button" class="tile uvb" disabled aria-pressed="false">UVB<span>64–79</span></button>
+            <button type="button" class="tile uvb" disabled aria-pressed="false">UVB<span>80–95</span></button>
+          </div>
+          <div class="node" data-node="1">
+            <header><b>NUMA 1</b><span>96–191</span></header>
+            <button type="button" class="tile worker" data-worker="2" disabled aria-pressed="false">W2 / NPU2<span>96–111</span></button>
+            <button type="button" class="tile worker" data-worker="3" disabled aria-pressed="false">W3 / NPU3<span>112–127</span></button>
+            <button type="button" class="tile worker" data-worker="4" disabled aria-pressed="false">W4 / NPU4<span>128–143</span></button>
+            <button type="button" class="tile worker" data-worker="5" disabled aria-pressed="false">W5 / NPU5<span>144–159</span></button>
+            <button type="button" class="tile" disabled aria-pressed="false">未分配<span>160–175</span></button>
+            <button type="button" class="tile" disabled aria-pressed="false">未分配<span>176–191</span></button>
+          </div>
+          <div class="node" data-node="2">
+            <header><b>NUMA 2</b><span>192–287</span></header>
+            <button type="button" class="tile" disabled aria-pressed="false">未分配<span>192–207</span></button>
+            <button type="button" class="tile" disabled aria-pressed="false">未分配<span>208–223</span></button>
+            <button type="button" class="tile" disabled aria-pressed="false">未分配<span>224–239</span></button>
+            <button type="button" class="tile" disabled aria-pressed="false">未分配<span>240–255</span></button>
+            <button type="button" class="tile" disabled aria-pressed="false">未分配<span>256–271</span></button>
+            <button type="button" class="tile" disabled aria-pressed="false">未分配<span>272–287</span></button>
+          </div>
+          <div class="node" data-node="3">
+            <header><b>NUMA 3</b><span>288–383</span></header>
+            <button type="button" class="tile worker" data-worker="0" disabled aria-pressed="true">W0 / NPU0<span>288–303</span></button>
+            <button type="button" class="tile worker" data-worker="1" disabled aria-pressed="false">W1 / NPU1<span>304–319</span></button>
+            <button type="button" class="tile worker" data-worker="6" disabled aria-pressed="false">W6 / NPU6<span>320–335</span></button>
+            <button type="button" class="tile worker" data-worker="7" disabled aria-pressed="false">W7 / NPU7<span>336–351</span></button>
+            <button type="button" class="tile" disabled aria-pressed="false">未分配<span>352–367</span></button>
+            <button type="button" class="tile" disabled aria-pressed="false">未分配<span>368–383</span></button>
+          </div>
+          <div class="map-caption">
+            <span>每格代表一个核簇，数字为逻辑 CPU 编号。首格的 UVB 范围排除 CPU 0。</span>
+            <span class="hint" hidden>点选任一核簇查看分配依据 ↓</span>
+          </div>
+          <output class="readout" aria-live="polite" aria-atomic="true">
+            <b>Worker 0 → NPU 0 → NUMA 3 → CPU 288–303</b>
+            <span>NPU 0、1、6、7 都亲和 NUMA 3。按卡号升序，NPU 0 排第一，拿到从 CPU 288 开始的第一个核簇。</span>
+          </output>
+        </figure>
+        <p class="record">拓扑示例沿用 <a href="https://github.com/vllm-project/vllm-ascend/blob/ae81221391bf0fb24eba891c06b62ef672dc8087/tests/ut/device_allocator/test_cpu_binding.py#L847-L888">vLLM-Ascend 官方单测</a>的 NUMA 分区与 NPU 亲和关系，按 8 卡同时可见绘制。实际核号以机器拓扑和容器允许列表为准。</p>
+      </section>
+      <div class="shell doc">
+        <div class="doc-main">
+          <section class="section wide" id="processes">
+            <span class="section-number">01 / 进程分工</span>
+            <h2>EngineCore 会和 Worker 抢核吗？</h2>
+            <p><strong>有可能。</strong>本例中 API Server 接收请求，EngineCore 组织批次并调度 8 个 Worker。只有 Worker 按卡绑核。假如启动时允许使用 CPU 0–383，外部也没有额外限制，前两个独立进程仍能使用全部 CPU，包括 Worker 2 所在的 CPU 96。</p>
+            <figure class="diagram">
+              <a href="./processes.png" target="_blank" rel="noopener"><img src="./processes.png" width="3000" height="1930" loading="lazy" alt="API Server 和 EngineCore 可用 CPU 0–383。W2 到 W5 在 NUMA 1，W0、W1、W6、W7 在 NUMA 3。宿主机 UVB 线程共享 CPU 1–95。" /></a>
+              <figcaption>宿主机的统一虚拟总线（UVB）轮询线程共享 NUMA 0 上的 CPU 1–95。<a href="./processes.png" target="_blank" rel="noopener">放大进程图 ↗</a></figcaption>
+            </figure>
+          </section>
+          <section class="section wide" id="threads">
+            <span class="section-number">02 / 线程与缓存</span>
+            <h2>Worker 2 的线程共享 CPU 96–111</h2>
+            <p>模型预热和图捕获完成后，框架用 <code>taskset -acp</code> 给 Worker 2 已有的所有线程设置相同的允许列表。Linux 可以把主线程调度到 CPU 96，把 ACL 下发线程调度到 CPU 98，下一次调度时也可以换核。</p>
+            <figure class="diagram">
+              <a href="./threads.png" target="_blank" rel="noopener"><img src="./threads.png" width="3000" height="1802" loading="lazy" alt="Worker 2 的主线程、ACL、Release 和其他线程都可在 8 个物理核的 16 个逻辑 CPU 上执行。图中相邻编号为示意配对。" /></a>
+              <figcaption>A5 不给 ACL、Release 线程单独分核，也跳过 NPU 中断绑核。<a href="./threads.png" target="_blank" rel="noopener">放大线程图 ↗</a></figcaption>
+            </figure>
+            <p><strong>为什么关注核簇？</strong>示例机器上 CPU 96 的三级缓存（L3）共享范围恰好为 96–111，W2 的线程在这组 CPU 间迁移时仍处于同一 L3 共享域。框架按允许的 CPU 编号排序切分，不读取硬件核簇 ID。若容器的 CPU 编号有缺口，分到 16 个逻辑 CPU 也可能跨簇。</p>
+            <p>图中把相邻编号画成同一物理核的两个线程。实际配对和缓存范围需要<a href="#cache">从系统拓扑核对</a>。</p>
+          </section>
+          <section class="section wide" id="lookup">
+            <span class="section-number">03 / 逐卡核对</span>
+            <h2>从 Worker 查到逻辑 CPU</h2>
+            <p>本例 Worker 0–7 依次对应 NPU 0–7。全机核簇序号按最小 CPU 编号从 0 开始排列，仅作图表索引。</p>
+            <div class="table-wrap lookup">
+              <table aria-label="八张卡的绑核范围">
+                <thead><tr><th>Worker</th><th>NPU</th><th>NUMA</th><th>核簇序号</th><th class="num">逻辑 CPU</th></tr></thead>
+                <tbody>
+                  <tr><td>W0</td><td>0</td><td>3</td><td>18</td><td class="num">288–303</td></tr>
+                  <tr><td>W1</td><td>1</td><td>3</td><td>19</td><td class="num">304–319</td></tr>
+                  <tr><td>W2</td><td>2</td><td>1</td><td>6</td><td class="num">96–111</td></tr>
+                  <tr><td>W3</td><td>3</td><td>1</td><td>7</td><td class="num">112–127</td></tr>
+                  <tr><td>W4</td><td>4</td><td>1</td><td>8</td><td class="num">128–143</td></tr>
+                  <tr><td>W5</td><td>5</td><td>1</td><td>9</td><td class="num">144–159</td></tr>
+                  <tr><td>W6</td><td>6</td><td>3</td><td>20</td><td class="num">320–335</td></tr>
+                  <tr><td>W7</td><td>7</td><td>3</td><td>21</td><td class="num">336–351</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <h3>剩下的 161 个逻辑 CPU 在哪里？</h3>
+            <div class="share" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="table-wrap counts">
+              <table aria-label="整机逻辑 CPU 允许范围统计">
+                <thead><tr><th>用途</th><th>逻辑 CPU 编号</th><th class="num">数量</th><th class="num">占比</th></tr></thead>
+                <tbody>
+                  <tr><td>8 个 Worker</td><td>96–159、288–351</td><td class="num">128</td><td class="num">33.33%</td></tr>
+                  <tr><td>UVB 共享</td><td>1–95</td><td class="num">95</td><td class="num">24.74%</td></tr>
+                  <tr><td>未分配</td><td>0、160–287、352–383</td><td class="num">161</td><td class="num">41.93%</td></tr>
+                </tbody>
+                <tfoot><tr><th>合计</th><td>0–383</td><td class="num">384</td><td class="num">100%</td></tr></tfoot>
+              </table>
+            </div>
+            <p>CPU 0 单独留下，NUMA 1 和 NUMA 3 各剩 32 个，NUMA 2 剩 96 个。框架没有将这 161 个 CPU 专门划给 API Server 或 EngineCore。</p>
+            <p class="callout callout-info">占比按允许调度的范围计算。UVB 可以在 95 个逻辑 CPU 上运行，实际占用要看运行时数据。API Server 和 EngineCore 的允许范围与这三组重叠，不重复计数。</p>
+          </section>
+          <section class="section wide" id="source">
+            <span class="section-number">04 / 生效条件与源码</span>
+            <h2>哪些配置会影响绑核？</h2>
+            <p>本文依据 vLLM-Ascend <a href="https://github.com/vllm-project/vllm-ascend/commit/ae81221391bf0fb24eba891c06b62ef672dc8087"><code>ae81221391bf</code></a>。示例假设 ARM 主机默认开启绑核，每核双线程，8 张卡都可见且在运行。这里展示源码推导的分配方案，未在目标机启动服务或测试性能。</p>
+            <ol class="steps">
+              <li><h4><a href="https://github.com/vllm-project/vllm-ascend/blob/ae81221391bf0fb24eba891c06b62ef672dc8087/vllm_ascend/platform.py#L1316-L1347">platform.py · 解析配置</a></h4><p>Ascend 将 <code>--numa-bind</code> 转为自身配置，忽略 <code>--numa-bind-nodes</code> 和 <code>--numa-bind-cpus</code>。若由外部工具统一管理亲和性，可用 <code>--additional-config '{"enable_cpu_binding": false}'</code> 关闭这套逻辑。</p></li>
+              <li><h4><a href="https://github.com/vllm-project/vllm-ascend/blob/ae81221391bf0fb24eba891c06b62ef672dc8087/vllm_ascend/worker/worker.py#L1371-L1383">worker.py · 预热后调用 bind_cpus()</a></h4><p>通过设备映射取得实际 NPU ID。卡的可见顺序变化时，先核对 Worker 与 NPU 的对应关系。</p></li>
+              <li><h4><a href="https://github.com/vllm-project/vllm-ascend/blob/ae81221391bf0fb24eba891c06b62ef672dc8087/vllm_ascend/cpu_binding.py#L339-L462">cpu_binding.py · 分配核簇</a></h4><p>先排除 UVB 预留范围，再按亲和 NUMA 分组。每组大小等于 8 × 每核线程数。其他与本进程 CPU 允许范围有交集的卡也参与排序，避免相同允许范围下不同实例重复选核。</p></li>
+              <li><h4><a href="https://github.com/vllm-project/vllm-ascend/blob/ae81221391bf0fb24eba891c06b62ef672dc8087/vllm_ascend/cpu_binding.py#L700-L723">cpu_binding.py · 设置线程亲和性</a></h4><p>当前 Worker 的线程共享同一份列表，8 个 Worker 的列表互不重叠。其他进程仍能进入这些核。</p></li>
+            </ol>
+          </section>
+          <section class="section wide" id="check">
+            <span class="section-number">05 / 现场验证</span>
+            <h2>怎样确认绑核生效？</h2>
+            <p>以下命令只读。在服务容器和相同 PID 命名空间内执行。检查初始允许范围时，使用与服务启动条件一致、未经后续绑核的 shell。</p>
+            <h3>1. 核对 NPU 亲和关系和 CPU 拓扑</h3>
+            <pre><code>LC_ALL=C lscpu | grep -E 'Thread\(s\) per core|NUMA node'
+npu-smi info -m
+npu-smi info -t topo
+grep Cpus_allowed_list /proc/self/status
+cat /sys/devices/system/cpu/cpu*/topology/cluster_cpus_list | sort -nu</code></pre>
+            <p>本例每核 2 个线程，每个 NUMA 节点有 96 个逻辑 CPU。NPU 2–5 亲和 96–191，NPU 0、1、6、7 亲和 288–383。若结果不同，按实际节点重新分组。</p>
+            <h3 id="cache">2. 查看 Worker 2 的物理核配对与 L3 共享范围</h3>
+            <pre><code>for cpu in 96 98 100 102 104 106 108 110; do
+    printf 'CPU %s  ' "$cpu"
+    cat "/sys/devices/system/cpu/cpu$cpu/topology/thread_siblings_list"
+done
+
+for cache in /sys/devices/system/cpu/cpu96/cache/index*; do
+    printf 'L%s  %s  %s\n' "$(cat "$cache/level")" \
+        "$(cat "$cache/type")" "$(cat "$cache/shared_cpu_list")"
+done</code></pre>
+            <p>核对 <code>thread_siblings_list</code> 是否从 96–97、98–99 依次到 110–111。CPU 96 的 L3 行应显示 96–111。</p>
+            <h3>3. 预热结束后逐线程核对</h3>
+            <pre><code>npu-smi info
+ps -eLo pid,tid,comm | grep -Ei 'vllm|worker|enginecore|apiserver|uvb_poll'
+
+# 将 12345 换成目标进程 PID，分别检查 8 个 Worker、EngineCore 和 API Server
+pid=12345
+taskset -acp "$pid"</code></pre>
+            <p><strong>以线程实际亲和性为准。</strong>日志中的 <code>Ascend 950 NPU2: worker=[...]</code> 是执行前打印的计划。W2 的所有线程应显示 96–111，其余 Worker 与<a href="#lookup">逐卡表</a>一致。</p>
+            <details>
+              <summary>Worker 仍可使用全机 CPU，怎么排查？</summary>
+              <p>确认 <code>enable_cpu_binding</code> 已启用且预热完成。在日志中查找 <code>invalid topo affinity</code>、<code>insufficient CPU clusters</code>、<code>Bind cpus failed</code>。A5 遇到拓扑无效或核簇不足时会跳过 Worker 绑核。</p>
+            </details>
+            <details>
+              <summary>为什么容器里找不到 UVB 轮询线程？</summary>
+              <p>检查容器是否能看到宿主机线程，以及是否有相应权限。即使没有找到 <code>uvb_poll_window_thread</code>，框架仍会从 Worker 候选范围排除 UVB 预留的 CPU。</p>
+            </details>
+          </section>
+          <nav class="pager" aria-label="相邻页面">
+            <a href="../engram-offload/"><span>上一篇</span><b>← Engram 主机侧卸载</b></a>
+            <a href="#map"><span>返回</span><b>整机核簇分布 ↑</b></a>
+          </nav>
+        </div>
+        <aside class="toc" aria-label="本页目录">
+          <p>本页目录</p>
+          <ol>
+            <li><a href="#map">整机核簇分布</a></li>
+            <li><a href="#processes">进程分工</a></li>
+            <li><a href="#threads">线程与缓存</a></li>
+            <li><a href="#lookup">逐卡核对与占比</a></li>
+            <li><a href="#source">生效条件与源码</a></li>
+            <li><a href="#check">现场验证</a></li>
+          </ol>
+        </aside>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <div class="shell">
+        <p><a href="../">← 回到特性列表</a></p>
+        <p>个人整理，非官方文档。本页说明 vLLM-Ascend 的 A5 绑核行为，xLLM 部署请另行核对。</p>
+      </div>
+    </footer>
+  </body>
+</html>

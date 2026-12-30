@@ -15,6 +15,7 @@
 | [`dsa-cp/`](./dsa-cp/) | **DSA CP**。V4.1 稀疏注意力在 TP 组内按 query token 行切分，KV 整份复制，出口一次 all-to-all 换轴。 |
 | [`swa-replay/`](./swa-replay/) | **SWA Bounded Replay**。CED 下 decoder 层 prefill 只回放末尾 140 行；对照 DeepInfer 的无损实现说明当前这版为什么有损。 |
 | [`engram-offload/`](./engram-offload/) | **Engram 主机侧卸载**。int8 n-gram 表搬到 host 内存，融合 CPU 算子查表去量化，换 HBM 预算。 |
+| [`cpu-binding/`](./cpu-binding/) | **vLLM-Ascend A5 CPU 绑核**。单机 8 卡 EP8 的核簇分配、进程与线程亲和性、逐卡映射和只读验证命令。 |
 
 ## 写作口径
 
@@ -46,7 +47,7 @@
 
 - `assets/site.css` — 共享设计系统（浅色默认，深色跟随系统或手动切换）
 - `assets/site.js` — 只做两件事：记住配色选择、高亮当前小节的目录项。禁用 JS 页面照常可读。
-- 图表全部是内联 SVG，用 CSS 变量取色，自动适配深浅色。
+- CPU 绑核页用 HTML 和 CSS 展示核簇，保留三张高清 PNG 原图。其他专题也使用 SVG。
 
 本地预览：
 
