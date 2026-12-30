@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DeepSeek-V4.1-Flash 模型结构 · 950DT 推理优化标注版</title>
 <style>
-  :root{
+  .arch-content{
     --paper:#f6f4ef; --card:#ffffff;
     --ink:#141b24; --ink-2:#3f4d5c; --ink-3:#71808f;
     --line:#e3ded4; --line-2:#cfc7b8;
@@ -26,12 +26,13 @@
   }
   *{box-sizing:border-box}
   html{scroll-behavior:smooth}
-  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15.5px;line-height:1.7;-webkit-font-smoothing:antialiased}
+  body{margin:0}
+  .arch-content{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15.5px;line-height:1.7;-webkit-font-smoothing:antialiased}
   img,svg{max-width:100%}
   code{font-family:var(--mono);font-size:.86em;background:#eee9df;border:1px solid var(--line-2);border-radius:5px;padding:1px 5px;color:#7a3708;white-space:nowrap}
   a{color:var(--blue)}
 
-  .progress{position:fixed;top:0;left:0;right:0;height:3px;z-index:60;background:rgba(0,0,0,.06)}
+  .progress{position:fixed;top:var(--nav-height);left:0;right:0;height:3px;z-index:60;background:rgba(0,0,0,.06)}
   .progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),#e0a24a);transition:width .12s linear}
 
   .hero{position:relative;overflow:hidden;
@@ -367,8 +368,9 @@
   .a5-figure{margin:16px 0 0;padding:14px;border:1px solid var(--line);border-radius:var(--radius);background:var(--card)}
   @media(max-width:630px){
     .shell{padding-inline:14px}
-    #indexer{overflow-x:auto}
-    .overlay-switch button{padding:7px 8px;font-size:12px}
+  }
+  @media(max-width:1200px){
+    #indexer,#mhc,#dspark,#vision,#glossary{overflow-x:auto}
   }
   .a5-stage{position:relative;isolation:isolate;border-radius:9px;background:#fff}
   .a5-stage img{display:block;width:100%;height:auto;border-radius:inherit}
@@ -427,51 +429,37 @@
   }
 </style>
 <style>
-  html{scroll-padding-top:48px}
-  .site-nav{position:sticky;top:0;z-index:55;background:var(--paper);border-bottom:1px solid var(--line)}
-  .site-nav-inner{display:flex;align-items:center;max-width:1380px;margin:auto;padding:0 12px;white-space:nowrap;font-size:14px}
-  .site-links{display:flex;overflow-x:auto;scrollbar-width:none}
-  .site-nav a{display:block;padding:12px 10px;text-decoration:none;color:var(--ink);line-height:24px}
-  .site-nav a:hover,.site-nav [aria-current]{color:var(--accent);background:var(--card)}
-  .site-nav .origin{font-weight:650;color:var(--blue);border-right:1px solid var(--line)}
-  @media(min-width:941px){.toc,.cmp .cmp-side{top:68px}}
-  @media print{.site-nav{display:none}}
+  html{--nav-height:59px;scroll-padding-top:var(--nav-height)}
+  @media(max-width:1120px){html{--nav-height:91px}}
+  @media(min-width:941px){.toc,.cmp .cmp-side{top:calc(var(--nav-height) + 12px)}}
+  @media print{.topbar,.progress{display:none}}
 </style>
+<link rel="stylesheet" href="../assets/navigation.css">
+<script defer src="../assets/site.js"></script>
 </head>
 <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="../"><span class="brand-mark" aria-hidden="true">x</span>xLLM / Feature Review</a>
+        <nav class="topnav" aria-label="特性导航">
+          <a href="../">首页</a>
+          <a href="../work/">工作全景</a>
+          <a href="../arch/" aria-current="page">V4.1 架构</a>
+          <a href="../flashcomm/">FlashComm1</a>
+          <a href="../dspark/">DSpark</a>
+          <a href="../dsa-cp/">DSA CP</a>
+          <a href="../swa-replay/">SWA 回放</a>
+          <a href="../engram-offload/">Engram 卸载</a>
+        </nav>
+        <div class="topbar-tools">
+          <button class="icon-button" type="button" data-theme-toggle aria-label="切换配色">☾</button>
+          <a class="ghost-link" href="https://github.com/xLLM-AI/xllm" target="_blank" rel="noreferrer">xllm ↗</a>
+        </div>
+      </div>
+    </header>
+
+<div class="arch-content">
 <div class="progress"><i id="bar"></i></div>
-
-<nav class="site-nav" aria-label="特性导航">
-  <div class="site-nav-inner">
-    <a class="origin" href="../">← 返回首页</a>
-    <div class="site-links">
-      <a href="../">首页</a>
-      <a href="../work/">工作全景</a>
-      <a href="../arch/" aria-current="page">V4.1 架构</a>
-      <a href="../flashcomm/">FlashComm1</a>
-      <a href="../dspark/">DSpark</a>
-      <a href="../dsa-cp/">DSA CP</a>
-      <a href="../swa-replay/">SWA 回放</a>
-      <a href="../engram-offload/">Engram 卸载</a>
-    </div>
-  </div>
-</nav>
-<script>
-  // Keep the source topic reachable even after navigating between chapter anchors.
-  if (document.referrer) {
-    const source = new URL(document.referrer);
-    const back = document.querySelector('.site-nav .origin');
-    for (const link of document.querySelectorAll('.site-links a:not([aria-current])')) {
-      const target = new URL(link.href);
-      if (source.origin === target.origin && source.pathname === target.pathname && target.href !== back.href) {
-        back.href = target.href;
-        back.textContent = '← 返回' + link.textContent;
-        break;
-      }
-    }
-  }
-</script>
-
 <header class="hero">
   <div class="hero-inner">
     <span class="kicker"><b></b>Model Architecture · vLLM 生产实现</span>
@@ -484,10 +472,26 @@
       <span class="chip">SWA 窗口 <b>128</b> · main KV 按 <b>latent</b> 计</span>
       <span class="chip">注册名 <b>DeepseekV41ForCausalLM</b></span>
     </div>
+    <a class="a5-entry origin" href="../">← 返回首页</a>
     <a class="a5-entry" id="flashcomm" href="../flashcomm/#fc-map">查看 DeepSeek-V4 的 FlashComm1 对照图 →</a>
     <a class="a5-entry" href="#ascend-opt">查看 950DT 推理优化标注 ↓</a>
   </div>
 </header>
+<script>
+  // Keep the source topic reachable even after navigating between chapter anchors.
+  if (document.referrer) {
+    const source = new URL(document.referrer);
+    const back = document.querySelector('.origin');
+    for (const link of document.querySelectorAll('.topnav a:not([aria-current])')) {
+      const target = new URL(link.href);
+      if (source.origin === target.origin && source.pathname === target.pathname && target.href !== back.href) {
+        back.href = target.href;
+        back.textContent = '← 返回 ' + link.textContent;
+        break;
+      }
+    }
+  }
+</script>
 
 <div class="shell">
   <nav class="toc">
@@ -1678,5 +1682,6 @@
   }
 })();
 </script>
+</div>
 </body>
 </html>
